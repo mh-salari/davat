@@ -70,6 +70,20 @@ Set `use_dictionary=True` to enable dictionary-aware collapse using a bundled 45
 
 **Tradeoff:** The dictionary lookup means some informal/slang words may not collapse to what you'd expect. For example, `نهههه` collapses to `نهه` (not `نه`) because `نهه` is a valid word in the dictionary. Similarly, `ههههههه` becomes `هه` because `هه` is a real word. This is the price of preserving legitimate doubles like الله, موسسه, تردد, محقق, etc. In practice, this is the better tradeoff since breaking real words (الله → اله) is worse than keeping an extra letter in slang text.
 
+## Normalize the letters alone
+
+`normalize_letters()` writes each letter with its Persian code and changes nothing else: spelling, diacritics, spaces, half-spaces, digits and punctuation stay as they are. Use it for text that must stay as its author wrote it, such as a poem:
+
+```python
+from davat import normalize_letters
+
+>>> normalize_letters("كِتابِ عربي")
+'کِتابِ عربی'
+
+>>> normalize_letters("ﺑﻮﺳﺘﺎنِ ﭘﺪر")   # shaped forms, as copied from a PDF
+'بوستانِ پدر'
+```
+
 ## Individual functions
 
 Every function takes a string and returns a string. Use them independently:
@@ -82,6 +96,7 @@ from davat import (
     remove_hashtags,
     remove_emojis,
     remove_markdown,
+    normalize_letters,
     normalize_persian,
     remove_punctuations,
     fix_multiple_punctuations,

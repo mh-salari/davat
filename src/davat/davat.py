@@ -5,6 +5,7 @@ or combined via the clean() pipeline.
 """
 
 import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -281,52 +282,71 @@ _SPACE_CHARS = re.compile(r"[\xad\ufeff\u200e\u200d\u200b\x7f\u202a\u2003\xa0\u2
 
 _DIACRITICS = re.compile(r"[\u064b-\u0652]")
 
+# The shaped forms of letters: Unicode has a code for each shape a letter takes in a word (ﺏ ﺑ ﺒ ﺐ are all ب) and for
+# lam joined to alef (ﻻ), which texts copied from PDFs and old editors hold.
+_SHAPED_LETTERS = re.compile(r"[\ufb50-\ufbb1\ufbd3-\ufbff\ufe80-\ufefc]")
+
 # fmt: off
-_ARABIC_TO_PERSIAN_CHARS = [
-    (r"ء", "ئ"),
-    (r"ﺁ|آ", "آ"),
-    (r"ٲ|ٱ|إ|ﺍ|أ", "ا"),
-    (r"ﺐ|ﺏ|ﺑ", "ب"),
-    (r"ﭖ|ﭗ|ﭙ|ﺒ|ﭘ", "پ"),
-    (r"ﭡ|ٺ|ٹ|ﭞ|ٿ|ټ|ﺕ|ﺗ|ﺖ|ﺘ", "ت"),
-    (r"ﺙ|ﺛ", "ث"),
-    (r"ﺝ|ڃ|ﺠ|ﺟ", "ج"),
-    (r"ڃ|ﭽ|ﭼ", "چ"),
-    (r"ﺢ|ﺤ|څ|ځ|ﺣ", "ح"),
-    (r"ﺥ|ﺦ|ﺨ|ﺧ", "خ"),
-    (r"ڏ|ډ|ﺪ|ﺩ", "د"),
-    (r"ﺫ|ﺬ|ﻧ", "ذ"),
-    (r"ڙ|ڗ|ڒ|ڑ|ڕ|ﺭ|ﺮ", "ر"),
-    (r"ﺰ|ﺯ", "ز"),
-    (r"ﮊ", "ژ"),
-    (r"ݭ|ݜ|ﺱ|ﺲ|ښ|ﺴ|ﺳ", "س"),
-    (r"ﺵ|ﺶ|ﺸ|ﺷ", "ش"),
-    (r"ﺺ|ﺼ|ﺻ", "ص"),
-    (r"ﺽ|ﺾ|ﺿ|ﻀ", "ض"),
-    (r"ﻁ|ﻂ|ﻃ|ﻄ", "ط"),
-    (r"ﻆ|ﻇ|ﻈ", "ظ"),
-    (r"ڠ|ﻉ|ﻊ|ﻋ", "ع"),
-    (r"ﻎ|ۼ|ﻍ|ﻐ|ﻏ", "غ"),
-    (r"ﻒ|ﻑ|ﻔ|ﻓ", "ف"),
-    (r"ﻕ|ڤ|ﻖ|ﻗ", "ق"),
-    (r"ڭ|ﻚ|ﮎ|ﻜ|ﮏ|ګ|ﻛ|ﮑ|ﮐ|ڪ|ك", "ک"),
-    (r"ﮚ|ﮒ|ﮓ|ﮕ|ﮔ", "گ"),
-    (r"ﻝ|ﻞ|ﻠ|ڵ", "ل"),
-    (r"ﻡ|ﻤ|ﻢ|ﻣ", "م"),
-    (r"ڼ|ﻦ|ﻥ|ﻨ", "ن"),
-    (r"ވ|ﯙ|ۈ|ۋ|ﺆ|ۊ|ۇ|ۏ|ۅ|ۉ|ﻭ|ﻮ|ؤ", "و"),
-    (r"ﺔ|ﻬ|ھ|ﻩ|ﻫ|ﻪ|ۀ|ە|ة|ہ", "ه"),
-    (r"ﭛ|ﻯ|ۍ|ﻰ|ﻱ|ﻲ|ں|ﻳ|ﻴ|ﯼ|ې|ﯽ|ﯾ|ﯿ|ێ|ے|ى|ي", "ی"),
+# Letters of other alphabets that Persian text is typed with, each to the Persian letter it stands for.
+_PERSIAN_LETTERS = str.maketrans({
+    letter: persian
+    for letters, persian in (
+        ("ٺٹٿټ", "ت"),
+        ("ڃ", "ج"),
+        ("څځ", "ح"),
+        ("ڏډ", "د"),
+        ("ڙڗڒڑڕ", "ر"),
+        ("ݭݜښ", "س"),
+        ("ڠ", "ع"),
+        ("ۼ", "غ"),
+        ("ڤ", "ق"),
+        ("كڭګڪ", "ک"),
+        ("ڱ", "گ"),
+        ("ڵ", "ل"),
+        ("ڼں", "ن"),
+        ("ވۆۈۋۊۇۏۅۉ", "و"),
+        ("ھەہ", "ه"),
+        ("يىۍېێے", "ی"),
+    )
+    for letter in letters
+})
+
+# Letters of Arabic spelling, each to the plain letter normalize_persian writes in its place.
+_PLAIN_LETTERS = str.maketrans({
+    "أ": "ا", "إ": "ا", "ٱ": "ا", "ٲ": "ا",
+    "ؤ": "و",
+    "ة": "ه", "ۀ": "ه",
+})
+
+_PERSIAN_PUNCTUATION = [
     (r"¬", "\u200c"),  # half-space (zwnj)
     (r"•|·|●|·|・|∙|｡|ⴰ", "."),
     (r",|٬|٫|‚|，", "،"),
     (r"ʕ|\?", "؟"),
-    (r"[ًٌٍَُِ]", ""),
 ]
 # fmt: on
 
 _PUNCT_AFTER = r"\.:!،؛؟»\]\)\}"
 _PUNCT_BEFORE = r"«\[\(\{"
+
+
+def normalize_letters(text: str) -> str:
+    """Write each letter with its Persian code, and change nothing else.
+
+    Arabic ي and ك, the letters of other keyboards (ہ, ے, ...) and the shaped
+    forms of letters (ﺑ, ﻨ, ﻻ, ...) become the Persian letters they stand for.
+    Spelling (أ, ؤ, ة, ء), diacritics, spaces, half-spaces, digits and
+    punctuation stay as they are.
+
+    Args:
+        text: Input Persian text.
+
+    Returns:
+        Text with its letters in their Persian codes.
+
+    """
+    text = _SHAPED_LETTERS.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
+    return text.translate(_PERSIAN_LETTERS)
 
 
 def normalize_persian(text: str, use_dictionary: bool = False) -> str:
@@ -359,7 +379,8 @@ def normalize_persian(text: str, use_dictionary: bool = False) -> str:
     text = _DIACRITICS.sub("", text)
 
     # Arabic → Persian character normalization
-    for pattern, replacement in _ARABIC_TO_PERSIAN_CHARS:
+    text = normalize_letters(text).translate(_PLAIN_LETTERS)
+    for pattern, replacement in _PERSIAN_PUNCTUATION:
         text = re.sub(pattern, replacement, text)
 
     # Convert digits to Persian
@@ -501,7 +522,7 @@ def remove_ellipsis(text: str) -> str:
 # --- Character set constants for strip_characters ---
 
 _CHAR_RANGES: dict[str, str] = {
-    "fa": r"ئآابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیچ۰۱۲۳۴۵۶۷۸۹",
+    "fa": r"ءئآابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیچ۰۱۲۳۴۵۶۷۸۹",
     "ar": r"\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF",
     "en": r"a-zA-Z0-9",
     "he": r"\u0590-\u05FF",
